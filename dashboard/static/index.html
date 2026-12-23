@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Hop VPN Admin &amp; Hop Monitor</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #12192e;
+      --border: #233054;
+      --text: #e6ecff;
+      --muted: #8ea0c9;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --blue: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 18px 48px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.35rem; letter-spacing: 0.2px; }
+    .sub { color: var(--muted); font-size: 0.88rem; margin-top: 2px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
+      background: #182240; border: 1px solid var(--border);
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+    .dot.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .dot.warn { background: var(--amber); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 18px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.02rem; display: flex; justify-content: space-between; align-items: center; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+    button, select {
+      background: #1a2544; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 14px; font-size: 0.88rem; cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: var(--blue); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.on { background: #14532d; border-color: var(--green); }
+    button.off { background: #451a1a; border-color: var(--red); }
+    button.primary { background: #0c4a6e; border-color: var(--blue); }
+    .progress-bg {
+      width: 100%; height: 8px; background: #0d1426; border-radius: 999px;
+      overflow: hidden; margin-top: 10px; border: 1px solid var(--border);
+    }
+    .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--blue), var(--green)); transition: width 0.35s; }
+    .stats { display: flex; gap: 18px; margin-top: 10px; font-size: 0.84rem; color: var(--muted); }
+    .chain {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-top: 12px;
+    }
+    .node {
+      flex: 1 1 150px; background: #0e1528; border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; min-height: 92px;
+    }
+    .node.active { border-color: var(--green); }
+    .node .role { font-size: 0.75rem; text-transform: uppercase; color: var(--blue); font-weight: 700; }
+    .node .name { font-size: 0.95rem; font-weight: 600; margin: 4px 0; word-break: break-word; }
+    .node .meta { font-size: 0.8rem; color: var(--muted); font-family: ui-monospace, monospace; }
+    .arrow { color: var(--muted); font-weight: 700; font-size: 1.1rem; }
+    .arrow.active { color: var(--green); }
+    .feed {
+      background: #080c18; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; height: 240px; overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.81rem;
+    }
+    .log-line { padding: 3px 0; border-bottom: 1px solid rgba(35, 48, 84, 0.35); }
+    .ts { color: var(--muted); margin-right: 8px; }
+    .src { color: var(--blue); margin-right: 8px; font-weight: 600; }
+    .lvl-ok { color: var(--green); }
+    .lvl-warn { color: var(--amber); }
+    .lvl-err { color: var(--red); }
+    .ip-box { margin-top: 10px; font-size: 0.86rem; color: var(--muted); font-family: ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Multi-Hop VPN Admin &amp; Live Hop Monitor</h1>
+        <div class="sub">Control Tor 3-hop relays &amp; WireGuard namespace lab with real-time circuit telemetry</div>
+      </div>
+      <div class="row" style="margin:0;">
+        <span class="pill"><span id="sse-dot" class="dot"></span><span id="sse-label">Connecting...</span></span>
+        <button class="primary" onclick="checkIPs()">Check Public IPs</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Tor Control Card -->
+      <div class="card">
+        <h2>
+          <span>Tor 3-Hop Relay (SOCKS5 :9055)</span>
+          <span class="pill"><span id="tor-dot" class="dot"></span><span id="tor-state">OFF</span></span>
+        </h2>
+        <div class="row">
+          <button id="tor-on-btn" class="on" onclick="torStart()">Turn ON</button>
+          <button id="tor-off-btn" class="off" onclick="torStop()">Turn OFF</button>
+          <button id="tor-new-btn" onclick="torNewNym()">Rotate Hops</button>
+        </div>
+        <div class="row">
+          <label for="exit-country" style="font-size:0.85rem;color:var(--muted);">Exit Country:</label>
+          <select id="exit-country">
+            <option value="auto">Auto (Any Country)</option>
+            <option value="de">Germany (DE)</option>
+            <option value="nl">Netherlands (NL)</option>
+            <option value="ch">Switzerland (CH)</option>
+            <option value="us">United States (US)</option>
+            <option value="gb">United Kingdom (GB)</option>
+            <option value="jp">Japan (JP)</option>
+          </select>
+        </div>
+        <div class="row" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+          <span style="font-size:0.85rem;font-weight:600;">System-Wide Proxy:</span>
+          <span class="pill"><span id="trans-dot" class="dot"></span><span id="trans-state">OFF</span></span>
+          <button id="trans-on-btn" class="on" onclick="transEnable()">Enable System-Wide</button>
+          <button id="trans-off-btn" class="off" onclick="transDisable()">Disable</button>
+        </div>
+        <div id="trans-note" class="sub" style="margin-top:6px;"></div>
+        <div class="progress-bg"><div id="tor-bar" class="progress-bar"></div></div>
+        <div class="stats">
+          <span>Bootstrap: <strong id="tor-boot">0%</strong></span>
+          <span>RX: <strong id="tor-rx">0 KB</strong></span>
+          <span>TX: <strong id="tor-tx">0 KB</strong></span>
+        </div>
+        <div id="ip-result" class="ip-box">IP Check: click "Check Public IPs" to compare System vs Tor SOCKS5 IP</div>
+      </div>
+
+      <!-- WireGuard Lab Control Card -->
+      <div class="card">
+        <h2>
+          <span>WireGuard 3-Hop Lab (Namespaces)</span>
+          <span class="pill"><span id="wg-dot" class="dot"></span><span id="wg-state">OFF</span></span>
+        </h2>
+        <div class="row">
+          <button id="wg-on-btn" class="on" onclick="wgStart()">Turn ON Lab</button>
+          <button id="wg-off-btn" class="off" onclick="wgStop()">Turn OFF Lab</button>
+        </div>
+        <div id="wg-note" class="sub" style="margin-top:10px;"></div>
+        <div id="wg-hops" class="ip-box">No active WireGuard namespace interfaces.</div>
+      </div>
+    </div>
+
+    <!-- Live Hop Chain Visualizer -->
+    <div class="card" style="margin-bottom:18px;">
+      <h2>
+        <span>Live 3-Hop Path Monitor</span>
+        <span id="circuit-badge" class="sub">Waiting for active circuit...</span>
+      </h2>
+      <div id="hop-chain" class="chain">
+        <div class="node">
+          <div class="role">Source</div>
+          <div class="name">Local Machine</div>
+          <div class="meta">127.0.0.1:9055</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="node">
+          <div class="role">Hop 1 · Entry Guard</div>
+          <div class="name">—</div>
+          <div class="meta">Offline</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="node">
+          <div class="role">Hop 2 · Middle Relay</div>
+          <div class="name">—</div>
+          <div class="meta">Offline</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="node">
+          <div class="role">Hop 3 · Exit Node</div>
+          <div class="name">—</div>
+          <div class="meta">Offline</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Feed -->
+    <div class="card">
+      <h2>
+        <span>Live Activity Feed</span>
+        <button onclick="clearFeed()" style="padding:4px 10px;font-size:0.78rem;">Clear</button>
+      </h2>
+      <div id="feed" class="feed"></div>
+    </div>
+  </div>
+
+  <script>
+    const feedEl = document.getElementById("feed");
+
+    function fmtKB(bytes) {
+      if (!bytes) return "0 KB";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    function appendEvent(ev) {
+      const div = document.createElement("div");
+      div.className = "log-line";
+      const lvlClass = ev.level ? `lvl-${ev.level}` : "";
+      div.innerHTML = `<span class="ts">[${ev.ts}]</span><span class="src">${ev.source}</span><span class="${lvlClass}">${escapeHtml(ev.message)}</span>`;
+      feedEl.appendChild(div);
+      while (feedEl.children.length > 150) feedEl.removeChild(feedEl.firstChild);
+      feedEl.scrollTop = feedEl.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    function clearFeed() { feedEl.innerHTML = ""; }
+
+    function renderStatus(data) {
+      const tor = data.tor;
+      const wg = data.wireguard;
+
+      // Tor card
+      const torDot = document.getElementById("tor-dot");
+      const torState = document.getElementById("tor-state");
+      torDot.className = "dot " + (tor.running ? (tor.bootstrap === 100 ? "on" : "warn") : "");
+      torState.textContent = tor.running ? (tor.bootstrap === 100 ? "ON" : `BOOT ${tor.bootstrap}%`) : "OFF";
+      document.getElementById("tor-bar").style.width = `${tor.bootstrap}%`;
+      document.getElementById("tor-boot").textContent = `${tor.bootstrap}%`;
+      document.getElementById("tor-rx").textContent = fmtKB(tor.traffic.read_bytes);
+      document.getElementById("tor-tx").textContent = fmtKB(tor.traffic.written_bytes);
+      document.getElementById("tor-on-btn").disabled = tor.running;
+      document.getElementById("tor-off-btn").disabled = !tor.running;
+      document.getElementById("tor-new-btn").disabled = !tor.running || tor.bootstrap < 100;
+
+      // System-Wide Transparent Proxy controls
+      const transDot = document.getElementById("trans-dot");
+      const transState = document.getElementById("trans-state");
+      if (tor.transparent_active) {
+        transDot.className = "dot on";
+        transState.textContent = "ACTIVE";
+      } else if (tor.transparent_requested) {
+        transDot.className = "dot warn";
+        transState.textContent = "ARMED";
+      } else {
+        transDot.className = "dot";
+        transState.textContent = "OFF";
+      }
+      document.getElementById("trans-on-btn").disabled = !tor.can_transparent || tor.transparent_active || tor.transparent_requested;
+      document.getElementById("trans-off-btn").disabled = !tor.can_transparent || (!tor.transparent_active && !tor.transparent_requested);
+      document.getElementById("trans-note").textContent = tor.can_transparent
+        ? (tor.transparent_active
+            ? `Routing all TCP & DNS through Tor (TransPort :${tor.trans_port}, DNSPort :${tor.dns_port}); non-DNS UDP & IPv6 blocked.`
+            : `Ready. Runs Tor as '${tor.tor_user}' so only Tor bypasses iptables.`)
+        : "Run dashboard with sudo (sudo ./start_dashboard.sh) to enable system-wide routing.";
+
+      const sourceMeta = tor.transparent_active
+        ? `System-Wide (TransPort :${tor.trans_port})`
+        : `127.0.0.1:${tor.socks_port}`;
+
+      // Hop visualizer
+      const badge = document.getElementById("circuit-badge");
+      const chainEl = document.getElementById("hop-chain");
+      if (tor.running && tor.hops && tor.hops.length === 3) {
+        badge.textContent = `Circuit #${tor.circuit_id} · Active`;
+        const nodes = [
+          `<div class="node active"><div class="role">Source</div><div class="name">Local Machine</div><div class="meta">${sourceMeta}</div></div>`
+        ];
+        tor.hops.forEach(h => {
+          nodes.push(`<div class="arrow active">→</div>`);
+          nodes.push(
+            `<div class="node active">
+              <div class="role">${escapeHtml(h.role)}</div>
+              <div class="name">${escapeHtml(h.nickname)} [${escapeHtml(h.country)}]</div>
+              <div class="meta">${escapeHtml(h.ip)}</div>
+            </div>`
+          );
+        });
+        chainEl.innerHTML = nodes.join("");
+      } else {
+        badge.textContent = tor.running ? `Bootstrapping (${tor.bootstrap}%)...` : "Tor is offline";
+        const roles = ["Hop 1 · Entry Guard", "Hop 2 · Middle Relay", "Hop 3 · Exit Node"];
+        const nodes = [
+          `<div class="node"><div class="role">Source</div><div class="name">Local Machine</div><div class="meta">${sourceMeta}</div></div>`
+        ];
+        roles.forEach(r => {
+          nodes.push(`<div class="arrow">→</div>`);
+          nodes.push(`<div class="node"><div class="role">${r}</div><div class="name">—</div><div class="meta">${tor.running ? "Connecting..." : "Offline"}</div></div>`);
+        });
+        chainEl.innerHTML = nodes.join("");
+      }
+
+      // WireGuard card
+      document.getElementById("wg-dot").className = "dot " + (wg.running ? "on" : "");
+      document.getElementById("wg-state").textContent = wg.running ? "ON" : "OFF";
+      document.getElementById("wg-on-btn").disabled = wg.running || !wg.can_control;
+      document.getElementById("wg-off-btn").disabled = !wg.running || !wg.can_control;
+      document.getElementById("wg-note").textContent = wg.can_control
+        ? "Namespace control ready."
+        : "Run dashboard with sudo (sudo ./start_dashboard.sh) to toggle WireGuard namespaces.";
+      const wgHops = document.getElementById("wg-hops");
+      if (wg.running && wg.hops && wg.hops.length) {
+        wgHops.innerHTML = wg.hops.map(h => `${escapeHtml(h.role)}: ${escapeHtml(h.transfer)}`).join("<br>");
+      } else {
+        wgHops.textContent = "No active WireGuard namespace interfaces.";
+      }
+    }
+
+    async function apiPost(url, body = {}) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return res.json();
+    }
+
+    async function torStart() {
+      const cc = document.getElementById("exit-country").value;
+      await apiPost("/api/tor/start", { exit_country: cc });
+    }
+    async function torStop() { await apiPost("/api/tor/stop"); }
+    async function torNewNym() { await apiPost("/api/tor/newnym"); }
+    async function transEnable() {
+      const cc = document.getElementById("exit-country").value;
+      await apiPost("/api/tor/transparent/enable", { exit_country: cc });
+    }
+    async function transDisable() { await apiPost("/api/tor/transparent/disable"); }
+    async function wgStart() { await apiPost("/api/wg/start"); }
+    async function wgStop() { await apiPost("/api/wg/stop"); }
+
+    async function checkIPs() {
+      const box = document.getElementById("ip-result");
+      box.textContent = "Checking System IP vs Tor SOCKS5 IP...";
+      const res = await apiPost("/api/ip-check");
+      box.textContent = `System IP: ${res.direct_ip} (IsTor=${res.direct_is_tor})  |  SOCKS5 IP: ${res.tor_ip || "offline"} (IsTor=${res.is_tor})`;
+    }
+
+    async function init() {
+      const res = await fetch("/api/status");
+      const initial = await res.json();
+      renderStatus(initial);
+      (initial.feed || []).forEach(appendEvent);
+
+      const es = new EventSource("/api/stream");
+      es.onopen = () => {
+        document.getElementById("sse-dot").className = "dot on";
+        document.getElementById("sse-label").textContent = "Live Feed Connected";
+      };
+      es.onmessage = (e) => {
+        const data = JSON.parse(e.data);
+        renderStatus(data);
+        (data.events || []).forEach(appendEvent);
+      };
+      es.onerror = () => {
+        document.getElementById("sse-dot").className = "dot warn";
+        document.getElementById("sse-label").textContent = "Reconnecting...";
+      };
+    }
+
+    init();
+  </script>
+</body>
+</html>

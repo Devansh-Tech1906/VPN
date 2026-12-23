@@ -1,0 +1,15 @@
+# Generated WireGuard configs (contain private keys)
+wireguard-multihop/configs/
+
+# Tor runtime data, keys, caches, cookies, logs, and generated torrc
+dashboard/tor-runtime/
+tor-test/tor-data/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# OS / editor noise
+.DS_Store
+*.swp
